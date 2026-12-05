@@ -25,28 +25,40 @@ constexpr int PIN_TFT_CS        = 5;
 constexpr int PIN_TFT_DC        = 16;  // 对应开发板丝印 RX2
 constexpr int PIN_TFT_RST       = 17;  // 对应开发板丝印 TX2
 
-// FT6336U 电容触摸屏 (I2C0, 地址 0x38)
+// FT6336U 电容触摸屏 (I2C0, 地址 0x38，由 LovyanGFX 独占)
 constexpr int PIN_TOUCH_SDA     = 21;
 constexpr int PIN_TOUCH_SCL     = 22;
 constexpr int PIN_TOUCH_RST     = 33;
 constexpr int PIN_TOUCH_INT     = 34;
 
+// SHT41 (0x44) + SGP41 (0x59) 传感器总线 (独立硬件 I2C1 / Wire1，避免与触摸冲突)
+constexpr int      PIN_SENSOR_I2C_SDA = 32;  // 开发板左侧丝印 D32
+constexpr int      PIN_SENSOR_I2C_SCL = 13;  // 开发板左侧丝印 D13
+constexpr uint32_t SENSOR_I2C_FREQ    = 100000;
+constexpr uint8_t  SHT41_I2C_ADDR     = 0x44;
+constexpr uint8_t  SGP41_I2C_ADDR     = 0x59;
+
 // ==================== 显示与触摸微调参数 ====================
-constexpr uint16_t SCREEN_WIDTH         = 240;
-constexpr uint16_t SCREEN_HEIGHT        = 320;
-constexpr uint8_t  DISPLAY_ROTATION     = 0;      // 竖屏，匹配 12 点钟最佳视角
-constexpr bool     DISPLAY_INVERT       = false;  // 若画面黑底变白底反色，改为 true
-constexpr uint8_t  TOUCH_OFFSET_ROTATION = 0;     // 若触摸方向镜像/颠倒，可调整 0~7
+constexpr uint16_t SCREEN_WIDTH          = 240;
+constexpr uint16_t SCREEN_HEIGHT         = 320;
+constexpr uint8_t  DISPLAY_ROTATION      = 0;      // 竖屏，匹配 12 点钟最佳视角
+constexpr bool     DISPLAY_INVERT        = false;  // 若画面黑底变白底反色，改为 true
+constexpr uint8_t  TOUCH_OFFSET_ROTATION = 0;      // 若触摸方向镜像/颠倒，可调整 0~7
 
 // ==================== 采样与网络参数 ====================
-constexpr unsigned long SAMPLE_INTERVAL_MS      = 3000;
+constexpr unsigned long SGP41_INTERVAL_MS       = 1000;  // Sensirion 气体指数算法严格要求 1 Hz
+constexpr unsigned long SAMPLE_INTERVAL_MS      = 3000;  // CO2 / 甲醛采样与 HA 上报周期
 constexpr unsigned long TOUCH_DEBOUNCE_MS       = 300;
 constexpr unsigned long WIFI_CONNECT_TIMEOUT_MS = 8000;
 constexpr uint16_t      HTTP_TIMEOUT_MS         = 2000;
+constexpr uint16_t      SGP41_CONDITIONING_SEC  = 10;    // SGP41 上电强制 NOx 预热 10 秒
 
 // ==================== 空气质量分级阈值 ====================
 constexpr int   CO2_WARN_PPM        = 1000;
 constexpr int   CO2_DANGER_PPM      = 1500;
-constexpr float HCHO_PPM_TO_MGM3    = 1.23f;  // 25°C 下 1 ppm 甲醛 ≈ 1.23 mg/m³
 constexpr float HCHO_WARN_MGM3      = 0.05f;
 constexpr float HCHO_DANGER_MGM3    = 0.08f;  // 国标 GB/T 18883-2022 限值 0.08 mg/m³
+constexpr int   VOC_WARN_INDEX      = 150;    // 100 为室内基准；>150 偏高，>250 污染明显
+constexpr int   VOC_DANGER_INDEX    = 250;
+constexpr int   NOX_WARN_INDEX      = 20;     // 1 为干净室内基准；>20 出现油烟/尾气，>100 较重
+constexpr int   NOX_DANGER_INDEX    = 100;

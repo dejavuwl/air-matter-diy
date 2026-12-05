@@ -9,12 +9,13 @@
 namespace {
 LGFX          tft;
 SensorData    sensorData;
-bool          showMgM3     = true;
-int           lastHttpCode = 0;
-unsigned long lastSampleMs = 0;
+bool          showMgM3         = true;
+int           lastHttpCode     = 0;
+unsigned long lastFastTickMs   = 0;
+unsigned long lastSlowSampleMs = 0;
 
 void sampleAndUpload() {
-  sensorsRead(sensorData);
+  sensorsReadSlow(sensorData);
   lastHttpCode = networkUpload(sensorData);
   uiUpdate(tft, sensorData, showMgM3, networkIsConnected(), lastHttpCode);
 }
@@ -28,21 +29,39 @@ void setup() {
   uiInit(tft);
   uiUpdate(tft, sensorData, showMgM3, false, 0);
 
-  sensorsInit();
+  sensorsInit(sensorData);
   networkInit();
 
+  // 立即完成首轮采样并对齐 1 Hz / 3 秒双节拍基准
+  sensorsTick1Hz(sensorData);
   sampleAndUpload();
-  lastSampleMs = millis();
+  unsigned long now = millis();
+  lastFastTickMs    = now;
+  lastSlowSampleMs  = now;
 }
 
 void loop() {
-  // 1. 定时采样并上报 Home Assistant
-  if (millis() - lastSampleMs >= SAMPLE_INTERVAL_MS) {
-    lastSampleMs = millis();
+  unsigned long now = millis();
+
+  // 1. 严格 1 Hz 节拍：驱动 SHT41 温湿度采集 + SGP41 气体指数算法
+  if (now - lastFastTickMs >= SGP41_INTERVAL_MS) {
+    // 若网络请求短暂拉长耗时，避免一次性补发多次导致节拍紊乱
+    if (now - lastFastTickMs >= SGP41_INTERVAL_MS * 2) {
+      lastFastTickMs = now;
+    } else {
+      lastFastTickMs += SGP41_INTERVAL_MS;
+    }
+    sensorsTick1Hz(sensorData);
+    uiUpdate(tft, sensorData, showMgM3, networkIsConnected(), lastHttpCode);
+  }
+
+  // 2. 慢节拍（3 秒）：读取 ZE08 + SenseAir S8 并上报 Home Assistant
+  if (now - lastSlowSampleMs >= SAMPLE_INTERVAL_MS) {
+    lastSlowSampleMs = now;
     sampleAndUpload();
   }
 
-  // 2. 非阻塞电容触摸交互
+  // 3. 非阻塞电容触摸交互
   switch (uiHandleTouch(tft)) {
     case UiAction::ToggleUnit:
       showMgM3 = !showMgM3;
@@ -50,7 +69,7 @@ void loop() {
       break;
     case UiAction::Refresh:
       sampleAndUpload();
-      lastSampleMs = millis();
+      lastSlowSampleMs = millis();
       break;
     case UiAction::None:
     default:

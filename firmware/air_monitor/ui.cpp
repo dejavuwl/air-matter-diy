@@ -8,47 +8,113 @@ constexpr uint16_t COLOR_HEADER    = 0x10A4;
 constexpr uint16_t COLOR_CARD      = 0x18E5;
 constexpr uint16_t COLOR_LABEL     = 0x9CF3;
 constexpr uint16_t COLOR_MUTED     = 0x7BEF;
+constexpr uint16_t COLOR_CYAN      = 0x5EBF;
 constexpr uint16_t COLOR_BTN_UNIT  = 0x2968;
 constexpr uint16_t COLOR_BTN_SYNC  = 0x1C71;
 
-// 底部触控按钮区域
-constexpr uint16_t BTN_Y_MIN       = 265;
-constexpr uint16_t BTN_Y_MAX       = 307;
-constexpr uint16_t BTN_UNIT_X_MIN  = 12;
-constexpr uint16_t BTN_UNIT_X_MAX  = 114;
-constexpr uint16_t BTN_SYNC_X_MIN  = 126;
-constexpr uint16_t BTN_SYNC_X_MAX  = 228;
+// 底部触控按钮区域（240x320 6 指标单页布局）
+constexpr uint16_t BTN_Y_MIN       = 278;
+constexpr uint16_t BTN_Y_MAX       = 314;
+constexpr uint16_t BTN_UNIT_X_MIN  = 10;
+constexpr uint16_t BTN_UNIT_X_MAX  = 116;
+constexpr uint16_t BTN_SYNC_X_MIN  = 124;
+constexpr uint16_t BTN_SYNC_X_MAX  = 230;
 
 unsigned long lastTouchMs = 0;
 
 void drawStaticUI(LGFX& tft) {
   tft.fillScreen(COLOR_BG);
 
-  // 顶部标题栏
-  tft.fillRect(0, 0, SCREEN_WIDTH, 36, COLOR_HEADER);
+  // 顶部标题栏 (y: 0..30)
+  tft.fillRect(0, 0, SCREEN_WIDTH, 30, COLOR_HEADER);
   tft.setTextColor(TFT_WHITE, COLOR_HEADER);
   tft.setFont(&fonts::Font2);
   tft.setTextDatum(middle_left);
-  tft.drawString("AIR MONITOR", 12, 18);
+  tft.drawString("AIR MONITOR", 10, 15);
 
-  // CO2 卡片
-  tft.fillRoundRect(12, 48, 216, 95, 10, COLOR_CARD);
+  // Row 1: 温度 & 湿度胶囊卡片 (y: 36..72)
+  tft.fillRoundRect(10, 36, 106, 36, 8, COLOR_CARD);
+  tft.fillRoundRect(124, 36, 106, 36, 8, COLOR_CARD);
   tft.setTextColor(COLOR_LABEL, COLOR_CARD);
+  tft.setFont(&fonts::Font2);
+  tft.setTextDatum(middle_left);
+  tft.drawString("T", 18, 54);
+  tft.drawString("RH", 132, 54);
+
+  // Row 2: CO2 主卡片 (y: 78..138)
+  tft.fillRoundRect(10, 78, 220, 60, 10, COLOR_CARD);
+  tft.setTextColor(COLOR_LABEL, COLOR_CARD);
+  tft.setFont(&fonts::Font2);
   tft.setTextDatum(top_left);
-  tft.drawString("CO2 (ppm)", 24, 58);
+  tft.drawString("CO2", 20, 88);
+  tft.setTextColor(COLOR_MUTED, COLOR_CARD);
+  tft.drawString("ppm", 20, 110);
 
-  // 甲醛卡片
-  tft.fillRoundRect(12, 155, 216, 95, 10, COLOR_CARD);
+  // Row 3: 甲醛主卡片 (y: 144..204)
+  tft.fillRoundRect(10, 144, 220, 60, 10, COLOR_CARD);
+  tft.setTextColor(COLOR_LABEL, COLOR_CARD);
+  tft.setFont(&fonts::Font2);
+  tft.setTextDatum(top_left);
+  tft.drawString("HCHO", 20, 154);
 
-  // 底部按钮
-  tft.fillRoundRect(BTN_UNIT_X_MIN, BTN_Y_MIN, 102, 42, 8, COLOR_BTN_UNIT);
+  // Row 4: VOC & NOx 双列卡片 (y: 210..270)
+  tft.fillRoundRect(10, 210, 106, 60, 10, COLOR_CARD);
+  tft.fillRoundRect(124, 210, 106, 60, 10, COLOR_CARD);
+  tft.setTextColor(COLOR_LABEL, COLOR_CARD);
+  tft.setFont(&fonts::Font2);
+  tft.setTextDatum(top_center);
+  tft.drawString("VOC Idx", 63, 215);
+  tft.drawString("NOx Idx", 177, 215);
+
+  // Row 5: 底部触控按钮 (y: 278..314)
+  tft.fillRoundRect(BTN_UNIT_X_MIN, BTN_Y_MIN, 106, 36, 8, COLOR_BTN_UNIT);
   tft.setTextColor(TFT_WHITE, COLOR_BTN_UNIT);
+  tft.setFont(&fonts::Font2);
   tft.setTextDatum(middle_center);
-  tft.drawString("Unit", 63, 286);
+  tft.drawString("Unit", 63, 296);
 
-  tft.fillRoundRect(BTN_SYNC_X_MIN, BTN_Y_MIN, 102, 42, 8, COLOR_BTN_SYNC);
+  tft.fillRoundRect(BTN_SYNC_X_MIN, BTN_Y_MIN, 106, 36, 8, COLOR_BTN_SYNC);
   tft.setTextColor(TFT_WHITE, COLOR_BTN_SYNC);
-  tft.drawString("Refresh", 177, 286);
+  tft.drawString("Refresh", 177, 296);
+}
+
+void drawGasIndexCell(LGFX& tft, int cardX, bool sensorPresent, uint16_t condRemain,
+                      bool indexValid, int32_t indexVal, int warnThresh, int dangerThresh) {
+  tft.fillRect(cardX + 6, 234, 94, 30, COLOR_CARD);
+  tft.setTextDatum(middle_center);
+  int centerX = cardX + 53;
+  int centerY = 250;
+
+  if (!sensorPresent) {
+    tft.setFont(&fonts::FreeSansBold12pt7b);
+    tft.setTextColor(COLOR_MUTED, COLOR_CARD);
+    tft.drawString("--", centerX, centerY);
+    return;
+  }
+
+  if (condRemain > 0) {
+    char buf[12];
+    snprintf(buf, sizeof(buf), "Warm %us", static_cast<unsigned>(condRemain));
+    tft.setFont(&fonts::Font2);
+    tft.setTextColor(TFT_YELLOW, COLOR_CARD);
+    tft.drawString(buf, centerX, centerY);
+    return;
+  }
+
+  if (!indexValid) {
+    tft.setFont(&fonts::Font2);
+    tft.setTextColor(COLOR_CYAN, COLOR_CARD);
+    tft.drawString("Init...", centerX, centerY);
+    return;
+  }
+
+  uint32_t color = TFT_GREEN;
+  if (indexVal > dangerThresh)    color = TFT_RED;
+  else if (indexVal > warnThresh) color = TFT_YELLOW;
+
+  tft.setFont(&fonts::FreeSansBold12pt7b);
+  tft.setTextColor(color, COLOR_CARD);
+  tft.drawString(String(indexVal), centerX, centerY);
 }
 }  // namespace
 
@@ -67,37 +133,57 @@ void uiInit(LGFX& tft) {
 
 void uiUpdate(LGFX& tft, const SensorData& data, bool showMgM3, bool wifiConnected, int lastHttpCode) {
   // 1. 顶部网络与上报状态
-  tft.fillRect(130, 4, 106, 28, COLOR_HEADER);
+  tft.fillRect(130, 3, 104, 24, COLOR_HEADER);
   tft.setFont(&fonts::Font2);
   tft.setTextDatum(middle_right);
   if (wifiConnected) {
     tft.setTextColor(lastHttpCode == 200 ? TFT_GREEN : TFT_YELLOW, COLOR_HEADER);
-    tft.drawString(lastHttpCode == 200 ? "HA OK" : "WiFi OK", 230, 18);
+    tft.drawString(lastHttpCode == 200 ? "HA OK" : "WiFi OK", 230, 15);
   } else {
     tft.setTextColor(TFT_RED, COLOR_HEADER);
-    tft.drawString("NO WiFi", 230, 18);
+    tft.drawString("NO WiFi", 230, 15);
   }
 
-  // 2. CO2 数值
+  // 2. SHT41 温度 & 湿度
+  tft.fillRect(34, 40, 76, 28, COLOR_CARD);
+  tft.fillRect(156, 40, 68, 28, COLOR_CARD);
+  tft.setFont(&fonts::FreeSansBold9pt7b);
+  tft.setTextDatum(middle_right);
+  if (data.sht_valid) {
+    char tBuf[12];
+    char hBuf[12];
+    snprintf(tBuf, sizeof(tBuf), "%.1fC", data.temperature_c);
+    snprintf(hBuf, sizeof(hBuf), "%.1f%%", data.humidity_rh);
+    tft.setTextColor(TFT_WHITE, COLOR_CARD);
+    tft.drawString(tBuf, 108, 54);
+    tft.setTextColor(COLOR_CYAN, COLOR_CARD);
+    tft.drawString(hBuf, 222, 54);
+  } else {
+    tft.setTextColor(COLOR_MUTED, COLOR_CARD);
+    tft.drawString("--", 108, 54);
+    tft.drawString("--", 222, 54);
+  }
+
+  // 3. CO2 数值
   uint32_t co2Color = TFT_GREEN;
-  if (!data.co2_valid)                 co2Color = COLOR_MUTED;
+  if (!data.co2_valid)                    co2Color = COLOR_MUTED;
   else if (data.co2_ppm > CO2_DANGER_PPM) co2Color = TFT_RED;
   else if (data.co2_ppm > CO2_WARN_PPM)   co2Color = TFT_YELLOW;
 
-  tft.fillRect(20, 80, 200, 52, COLOR_CARD);
-  tft.setFont(&fonts::FreeSansBold24pt7b);
+  tft.fillRect(86, 86, 136, 44, COLOR_CARD);
+  tft.setFont(&fonts::FreeSansBold18pt7b);
   tft.setTextColor(co2Color, COLOR_CARD);
-  tft.setTextDatum(middle_center);
-  tft.drawString(data.co2_valid ? String(data.co2_ppm) : "--", 120, 108);
+  tft.setTextDatum(middle_right);
+  tft.drawString(data.co2_valid ? String(data.co2_ppm) : "--", 218, 108);
 
-  // 3. 甲醛标题与数值
-  tft.fillRect(20, 162, 200, 80, COLOR_CARD);
+  // 4. 甲醛单位与数值
+  tft.fillRect(18, 174, 68, 22, COLOR_CARD);
   tft.setFont(&fonts::Font2);
-  tft.setTextColor(COLOR_LABEL, COLOR_CARD);
+  tft.setTextColor(COLOR_MUTED, COLOR_CARD);
   tft.setTextDatum(top_left);
-  tft.drawString(showMgM3 ? "HCHO (mg/m3)" : "HCHO (ppm)", 24, 165);
+  tft.drawString(showMgM3 ? "mg/m3" : "ppm", 20, 176);
 
-  float hchoMgM3   = data.hcho_ppm * HCHO_PPM_TO_MGM3;
+  float hchoMgM3   = hchoPpmToMgM3(data.hcho_ppm, data);
   float displayVal = showMgM3 ? hchoMgM3 : data.hcho_ppm;
 
   uint32_t hchoColor = TFT_GREEN;
@@ -105,16 +191,23 @@ void uiUpdate(LGFX& tft, const SensorData& data, bool showMgM3, bool wifiConnect
   else if (hchoMgM3 > HCHO_DANGER_MGM3)  hchoColor = TFT_RED;
   else if (hchoMgM3 > HCHO_WARN_MGM3)    hchoColor = TFT_YELLOW;
 
-  tft.setFont(&fonts::FreeSansBold24pt7b);
+  tft.fillRect(86, 152, 136, 44, COLOR_CARD);
+  tft.setFont(&fonts::FreeSansBold18pt7b);
   tft.setTextColor(hchoColor, COLOR_CARD);
-  tft.setTextDatum(middle_center);
+  tft.setTextDatum(middle_right);
   if (data.hcho_valid) {
     char buf[16];
     snprintf(buf, sizeof(buf), "%.3f", displayVal);
-    tft.drawString(buf, 120, 214);
+    tft.drawString(buf, 218, 174);
   } else {
-    tft.drawString("--", 120, 214);
+    tft.drawString("--", 218, 174);
   }
+
+  // 5. SGP41 VOC & NOx 指数
+  drawGasIndexCell(tft, 10, data.sgp41_present, 0,
+                   data.voc_index_valid, data.voc_index, VOC_WARN_INDEX, VOC_DANGER_INDEX);
+  drawGasIndexCell(tft, 124, data.sgp41_present, data.sgp41_cond_remain,
+                   data.nox_index_valid, data.nox_index, NOX_WARN_INDEX, NOX_DANGER_INDEX);
 }
 
 UiAction uiHandleTouch(LGFX& tft) {

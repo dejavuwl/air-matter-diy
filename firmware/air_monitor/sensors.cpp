@@ -1,11 +1,39 @@
 #include "sensors.h"
 
 #include <HardwareSerial.h>
+#include <Wire.h>
+#include <SensirionI2CSgp41.h>
+#include <VOCGasIndexAlgorithm.h>
+#include <NOxGasIndexAlgorithm.h>
+
+// 兼容 Sensirion I2C SHT4x 新版 (v1.x: SensirionI2cSht4x.h) 与旧版 (v0.x: SensirionI2CSht4x.h)
+#if __has_include(<SensirionI2cSht4x.h>)
+  #include <SensirionI2cSht4x.h>
+  #define SHT4X_USE_V1_API 1
+#else
+  #include <SensirionI2CSht4x.h>
+  #define SHT4X_USE_V1_API 0
+#endif
+
 #include "config.h"
 
 namespace {
 HardwareSerial HCHOSerial(2);
 HardwareSerial S8Serial(1);
+
+#if SHT4X_USE_V1_API
+SensirionI2cSht4x sht4x;
+#else
+SensirionI2CSht4x sht4x;
+#endif
+
+SensirionI2CSgp41    sgp41;
+VOCGasIndexAlgorithm vocAlgorithm;
+NOxGasIndexAlgorithm noxAlgorithm;
+
+// Sensirion SGP41 默认温湿度补偿值（50% RH, 25°C）
+constexpr uint16_t DEFAULT_COMP_RH = 0x8000;
+constexpr uint16_t DEFAULT_COMP_T  = 0x6666;
 
 uint16_t modbusCRC(const uint8_t* buf, uint16_t len) {
   uint16_t crc = 0xFFFF;
@@ -21,12 +49,130 @@ uint16_t modbusCRC(const uint8_t* buf, uint16_t len) {
   }
   return crc;
 }
+
+bool probeI2cDevice(TwoWire& wire, uint8_t addr) {
+  wire.beginTransmission(addr);
+  return wire.endTransmission() == 0;
+}
+
+uint16_t rhToSgp41Ticks(float rhPercent) {
+  float clamped = constrain(rhPercent, 0.0f, 100.0f);
+  return static_cast<uint16_t>(clamped * 65535.0f / 100.0f);
+}
+
+uint16_t tempToSgp41Ticks(float tempC) {
+  float clamped = constrain(tempC, -45.0f, 130.0f);
+  return static_cast<uint16_t>((clamped + 45.0f) * 65535.0f / 175.0f);
+}
 }  // namespace
 
-void sensorsInit() {
+void sensorsInit(SensorData& data) {
+  // 1. 串口传感器
   HCHOSerial.begin(9600, SERIAL_8N1, PIN_ZE08_RX, PIN_ZE08_TX);
   S8Serial.begin(9600, SERIAL_8N1, PIN_S8_RX, PIN_S8_TX);
   Serial.println("[Sensors] ZE08 & SenseAir S8 UART initialized");
+
+  // 2. 独立硬件 I2C1 (Wire1) 给 SHT41 + SGP41，与 LovyanGFX 触摸屏 I2C0 物理隔离
+  Wire1.begin(PIN_SENSOR_I2C_SDA, PIN_SENSOR_I2C_SCL, SENSOR_I2C_FREQ);
+  delay(20);
+
+  // 3. 检测并初始化 SHT41 (0x44)
+  data.sht_present = probeI2cDevice(Wire1, SHT41_I2C_ADDR);
+  if (data.sht_present) {
+#if SHT4X_USE_V1_API
+    sht4x.begin(Wire1, SHT41_I2C_ADDR);
+#else
+    sht4x.begin(Wire1);
+#endif
+    sht4x.softReset();
+    delay(10);
+    Serial.println("[Sensors] SHT41 detected on Wire1 (0x44)");
+  } else {
+    Serial.println("[Sensors] SHT41 not found on Wire1 (0x44), using default T/RH compensation");
+  }
+
+  // 4. 检测并初始化 SGP41 (0x59)
+  data.sgp41_present = probeI2cDevice(Wire1, SGP41_I2C_ADDR);
+  if (data.sgp41_present) {
+    sgp41.begin(Wire1);
+    data.sgp41_cond_remain = SGP41_CONDITIONING_SEC;
+
+    uint16_t serialNumber[3] = {0, 0, 0};
+    uint16_t err = sgp41.getSerialNumber(serialNumber, 3);
+    if (err == 0) {
+      Serial.printf("[Sensors] SGP41 detected on Wire1 (0x59), SN=0x%04X%04X%04X\n",
+                    serialNumber[0], serialNumber[1], serialNumber[2]);
+    } else {
+      Serial.printf("[Sensors] SGP41 detected (0x59), getSerialNumber err=%u\n", err);
+    }
+  } else {
+    Serial.println("[Sensors] SGP41 not found on Wire1 (0x59)");
+  }
+}
+
+// 每秒调用 1 次：读取 SHT41 -> 实时温湿度补偿 SGP41 -> 更新 VOC / NOx 指数
+void sensorsTick1Hz(SensorData& data) {
+  uint16_t compRh = DEFAULT_COMP_RH;
+  uint16_t compT  = DEFAULT_COMP_T;
+
+  // 1. 读取 SHT41 温湿度
+  if (data.sht_present) {
+    float temp = NAN;
+    float rh   = NAN;
+    auto err   = sht4x.measureHighPrecision(temp, rh);
+    if (err == 0 && !isnan(temp) && !isnan(rh)) {
+      data.temperature_c = temp;
+      data.humidity_rh   = rh;
+      data.sht_valid     = true;
+      compRh             = rhToSgp41Ticks(rh);
+      compT              = tempToSgp41Ticks(temp);
+    } else {
+      Serial.printf("[SHT41] measure error=%d\n", static_cast<int>(err));
+    }
+  }
+
+  // 2. 读取 SGP41 并喂给 Sensirion Gas Index Algorithm
+  if (!data.sgp41_present) {
+    return;
+  }
+
+  uint16_t srawVoc = 0;
+  uint16_t srawNox = 0;
+  uint16_t err     = 0;
+
+  if (data.sgp41_cond_remain > 0) {
+    // 上电前 10 秒：强制执行 NOx 预热，期间仅返回 sraw_voc
+    err = sgp41.executeConditioning(compRh, compT, srawVoc);
+    if (err == 0) {
+      data.sgp41_cond_remain--;
+      data.sraw_voc       = srawVoc;
+      data.sraw_voc_valid = true;
+      data.voc_index      = vocAlgorithm.process(srawVoc);
+      data.voc_index_valid = (data.voc_index > 0);
+    } else {
+      Serial.printf("[SGP41] conditioning error=%u\n", err);
+    }
+  } else {
+    err = sgp41.measureRawSignals(compRh, compT, srawVoc, srawNox);
+    if (err == 0) {
+      data.sraw_voc        = srawVoc;
+      data.sraw_nox        = srawNox;
+      data.sraw_voc_valid  = true;
+      data.sraw_nox_valid  = true;
+      data.voc_index       = vocAlgorithm.process(srawVoc);
+      data.nox_index       = noxAlgorithm.process(srawNox);
+      data.voc_index_valid = (data.voc_index > 0);
+      data.nox_index_valid = (data.nox_index > 0);
+    } else {
+      Serial.printf("[SGP41] measure error=%u\n", err);
+    }
+  }
+}
+
+// 理想气体换算（甲醛分子量 30.026 g/mol，1 atm）：若 SHT41 有效则按实测温度换算，否则按 25°C
+float hchoPpmToMgM3(float ppm, const SensorData& data) {
+  float tempC = data.sht_valid ? data.temperature_c : 25.0f;
+  return ppm * (365.91f / (tempC + 273.15f));
 }
 
 // 读取 ZE08-CH2O 主动上报帧（9 字节），排空旧帧只取最新有效值
@@ -72,7 +218,6 @@ int readS8CO2(uint8_t address) {
   S8Serial.write(cmd, 8);
   S8Serial.flush();
 
-  // 最长等待 100ms 直到收到 7 字节响应
   unsigned long startMs = millis();
   while (S8Serial.available() < 7 && (millis() - startMs) < 100) {
     delay(5);
@@ -98,7 +243,7 @@ int readS8CO2(uint8_t address) {
   return (static_cast<int>(resp[3]) << 8) | resp[4];
 }
 
-void sensorsRead(SensorData& data) {
+void sensorsReadSlow(SensorData& data) {
   float hcho = readZE08();
   if (hcho >= 0.0f) {
     data.hcho_ppm   = hcho;
@@ -114,8 +259,15 @@ void sensorsRead(SensorData& data) {
     data.co2_valid = true;
   }
 
-  Serial.printf("[Sensors] CO2: %d ppm | HCHO: %.3f ppm (%.3f mg/m3)\n",
-                data.co2_ppm,
-                data.hcho_ppm,
-                data.hcho_valid ? (data.hcho_ppm * HCHO_PPM_TO_MGM3) : -1.0f);
+  Serial.printf(
+      "[Sensors] CO2=%d ppm | HCHO=%.3f ppm (%.3f mg/m3) | T=%.1f C | RH=%.1f%% | VOC=%ld (raw=%u) | NOx=%ld (raw=%u)\n",
+      data.co2_ppm,
+      data.hcho_ppm,
+      data.hcho_valid ? hchoPpmToMgM3(data.hcho_ppm, data) : -1.0f,
+      data.sht_valid ? data.temperature_c : -99.0f,
+      data.sht_valid ? data.humidity_rh : -1.0f,
+      static_cast<long>(data.voc_index),
+      data.sraw_voc,
+      static_cast<long>(data.nox_index),
+      data.sraw_nox);
 }
