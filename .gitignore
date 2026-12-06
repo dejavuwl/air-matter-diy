@@ -1,0 +1,15 @@
+# Secrets & local credentials
+firmware/air_monitor/secrets.h
+**/secrets.h
+
+# Build & IDE artifacts
+.pio/
+.vscode/
+build/
+*.bin
+*.elf
+*.map
+
+# macOS
+.DS_Store
+._*
