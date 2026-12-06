@@ -18,12 +18,15 @@ constexpr int PIN_ZE08_TX       = 2;
 constexpr int PIN_S8_RX         = 25;
 constexpr int PIN_S8_TX         = 26;
 
-// 2.4 寸 ST7789V 显示屏 (VSPI 4线)
-constexpr int PIN_TFT_MOSI      = 23;
-constexpr int PIN_TFT_SCLK      = 18;
-constexpr int PIN_TFT_CS        = 5;
-constexpr int PIN_TFT_DC        = 16;  // 对应开发板丝印 RX2
-constexpr int PIN_TFT_RST       = 17;  // 对应开发板丝印 TX2
+// 2.4 寸 ST7789V 显示屏 (VSPI 4线) + D4184 MOS 管背光 PWM
+constexpr int      PIN_TFT_MOSI       = 23;
+constexpr int      PIN_TFT_SCLK       = 18;
+constexpr int      PIN_TFT_CS         = 5;
+constexpr int      PIN_TFT_DC         = 16;  // 对应开发板丝印 RX2
+constexpr int      PIN_TFT_RST        = 17;  // 对应开发板丝印 TX2
+constexpr int      PIN_TFT_BL         = 27;  // 接 D4184 模块 PWM/TRIG 触发端
+constexpr uint32_t TFT_BL_PWM_FREQ    = 1000;  // 1 kHz：兼容光耦隔离与非隔离版 D4184 且无频闪
+constexpr uint8_t  TFT_BL_PWM_CHANNEL = 7;
 
 // FT6336U 电容触摸屏 (I2C0, 地址 0x38，由 LovyanGFX 独占)
 constexpr int PIN_TOUCH_SDA     = 21;
@@ -44,6 +47,14 @@ constexpr uint16_t SCREEN_HEIGHT         = 320;
 constexpr uint8_t  DISPLAY_ROTATION      = 0;      // 竖屏，匹配 12 点钟最佳视角
 constexpr bool     DISPLAY_INVERT        = false;  // 若画面黑底变白底反色，改为 true
 constexpr uint8_t  TOUCH_OFFSET_ROTATION = 0;      // 若触摸方向镜像/颠倒，可调整 0~7
+
+// ==================== 背光亮度档位与自动息屏 ====================
+constexpr uint8_t       BL_LEVEL_HIGH           = 255;     // 100%
+constexpr uint8_t       BL_LEVEL_MED            = 153;     // 60%
+constexpr uint8_t       BL_LEVEL_LOW            = 51;      // 20%（兼作自动降暗亮度）
+constexpr uint8_t       BL_LEVEL_OFF            = 0;       // 息屏
+constexpr unsigned long SCREEN_DIM_TIMEOUT_MS   = 60000;   // 60 秒无操作自动降暗（0 表示关闭）
+constexpr unsigned long SCREEN_SLEEP_TIMEOUT_MS = 180000;  // 3 分钟无操作自动息屏（0 表示关闭）
 
 // ==================== 采样与网络参数 ====================
 constexpr unsigned long SGP41_INTERVAL_MS       = 1000;  // Sensirion 气体指数算法严格要求 1 Hz

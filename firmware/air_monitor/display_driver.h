@@ -7,6 +7,7 @@
 class LGFX : public lgfx::LGFX_Device {
   lgfx::Panel_ST7789 _panel_instance;
   lgfx::Bus_SPI      _bus_instance;
+  lgfx::Light_PWM    _light_instance;  // 经 D4184 MOS 管模块 PWM 调光
   lgfx::Touch_FT5x06 _touch_instance;  // 原生兼容 FT6336U (I2C 0x38)
 
 public:
@@ -39,6 +40,15 @@ public:
       cfg.invert       = DISPLAY_INVERT;
       cfg.rgb_order    = false;
       _panel_instance.config(cfg);
+    }
+    {
+      auto cfg = _light_instance.config();
+      cfg.pin_bl      = PIN_TFT_BL;
+      cfg.invert      = false;
+      cfg.freq        = TFT_BL_PWM_FREQ;
+      cfg.pwm_channel = TFT_BL_PWM_CHANNEL;
+      _light_instance.config(cfg);
+      _panel_instance.setLight(&_light_instance);
     }
     {
       auto cfg = _touch_instance.config();

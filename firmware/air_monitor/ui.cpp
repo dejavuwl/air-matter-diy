@@ -12,25 +12,26 @@ constexpr uint16_t COLOR_CYAN      = 0x5EBF;
 constexpr uint16_t COLOR_BTN_UNIT  = 0x2968;
 constexpr uint16_t COLOR_BTN_SYNC  = 0x1C71;
 
-// 底部触控按钮区域（240x320 6 指标单页布局）
-constexpr uint16_t BTN_Y_MIN       = 278;
-constexpr uint16_t BTN_Y_MAX       = 314;
-constexpr uint16_t BTN_UNIT_X_MIN  = 10;
-constexpr uint16_t BTN_UNIT_X_MAX  = 116;
-constexpr uint16_t BTN_SYNC_X_MIN  = 124;
-constexpr uint16_t BTN_SYNC_X_MAX  = 230;
+// 触控交互区域（240x320 6 指标单页布局）
+constexpr uint16_t HEADER_TOUCH_Y_MAX = 34;  // 顶部栏点击区域（略向下拓宽，更易点按）
+constexpr uint16_t BTN_Y_MIN          = 278;
+constexpr uint16_t BTN_Y_MAX          = 314;
+constexpr uint16_t BTN_UNIT_X_MIN     = 10;
+constexpr uint16_t BTN_UNIT_X_MAX     = 116;
+constexpr uint16_t BTN_SYNC_X_MIN     = 124;
+constexpr uint16_t BTN_SYNC_X_MAX     = 230;
 
 unsigned long lastTouchMs = 0;
 
 void drawStaticUI(LGFX& tft) {
   tft.fillScreen(COLOR_BG);
 
-  // 顶部标题栏 (y: 0..30)
+  // 顶部标题栏 (y: 0..30)，点击整条顶部栏可循环切换背光亮度
   tft.fillRect(0, 0, SCREEN_WIDTH, 30, COLOR_HEADER);
   tft.setTextColor(TFT_WHITE, COLOR_HEADER);
   tft.setFont(&fonts::Font2);
   tft.setTextDatum(middle_left);
-  tft.drawString("AIR MONITOR", 10, 15);
+  tft.drawString("AIR MON", 10, 15);
 
   // Row 1: 温度 & 湿度胶囊卡片 (y: 36..72)
   tft.fillRoundRect(10, 36, 106, 36, 8, COLOR_CARD);
@@ -118,7 +119,7 @@ void drawGasIndexCell(LGFX& tft, int cardX, bool sensorPresent, uint16_t condRem
 }
 }  // namespace
 
-void uiInit(LGFX& tft) {
+void uiInit(LGFX& tft, uint8_t initialBrightness) {
   // 硬件复位电容触摸芯片 FT6336U
   pinMode(PIN_TOUCH_RST, OUTPUT);
   digitalWrite(PIN_TOUCH_RST, LOW);
@@ -128,13 +129,23 @@ void uiInit(LGFX& tft) {
 
   tft.init();
   tft.setRotation(DISPLAY_ROTATION);
+  tft.setBrightness(initialBrightness);
   drawStaticUI(tft);
 }
 
-void uiUpdate(LGFX& tft, const SensorData& data, bool showMgM3, bool wifiConnected, int lastHttpCode) {
-  // 1. 顶部网络与上报状态
-  tft.fillRect(130, 3, 104, 24, COLOR_HEADER);
+void uiUpdate(LGFX& tft, const SensorData& data, bool showMgM3,
+              bool wifiConnected, int lastHttpCode, uint8_t brightness) {
+  // 1. 顶部亮度档位 + 网络与上报状态
+  uint8_t blPct = static_cast<uint8_t>((static_cast<uint16_t>(brightness) * 100 + 127) / 255);
+  char blBuf[12];
+  snprintf(blBuf, sizeof(blBuf), "BL %u%%", static_cast<unsigned>(blPct));
+  tft.fillRect(80, 3, 78, 24, COLOR_HEADER);
   tft.setFont(&fonts::Font2);
+  tft.setTextDatum(middle_center);
+  tft.setTextColor(COLOR_CYAN, COLOR_HEADER);
+  tft.drawString(blBuf, 119, 15);
+
+  tft.fillRect(160, 3, 74, 24, COLOR_HEADER);
   tft.setTextDatum(middle_right);
   if (wifiConnected) {
     tft.setTextColor(lastHttpCode == 200 ? TFT_GREEN : TFT_YELLOW, COLOR_HEADER);
@@ -210,7 +221,7 @@ void uiUpdate(LGFX& tft, const SensorData& data, bool showMgM3, bool wifiConnect
                    data.nox_index_valid, data.nox_index, NOX_WARN_INDEX, NOX_DANGER_INDEX);
 }
 
-UiAction uiHandleTouch(LGFX& tft) {
+UiAction uiHandleTouch(LGFX& tft, bool screenAsleep) {
   uint16_t tx = 0;
   uint16_t ty = 0;
   if (!tft.getTouch(&tx, &ty)) {
@@ -223,7 +234,16 @@ UiAction uiHandleTouch(LGFX& tft) {
   }
   lastTouchMs = now;
 
-  Serial.printf("[Touch] x=%u, y=%u\n", tx, ty);
+  Serial.printf("[Touch] x=%u, y=%u (asleep=%d)\n", tx, ty, screenAsleep ? 1 : 0);
+
+  // 息屏状态下点击任意位置仅负责唤醒，不误触发底部或顶部按钮
+  if (screenAsleep) {
+    return UiAction::Wake;
+  }
+
+  if (ty <= HEADER_TOUCH_Y_MAX) {
+    return UiAction::CycleBrightness;
+  }
 
   if (ty >= BTN_Y_MIN && ty <= BTN_Y_MAX) {
     if (tx >= BTN_UNIT_X_MIN && tx <= BTN_UNIT_X_MAX) {
@@ -234,5 +254,5 @@ UiAction uiHandleTouch(LGFX& tft) {
     }
   }
 
-  return UiAction::None;
+  return UiAction::TouchActivity;
 }
