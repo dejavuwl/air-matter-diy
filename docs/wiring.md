@@ -1,6 +1,73 @@
 # 硬件清单与接线指南
 
-## 1. 硬件清单
+## 1. 全元件总接线图
+
+> 下图汇总全部 7 个模块（`ESP32-DevKit-32E`、`P024C128-CTP` + `FPC-20P`、`D4184` + `33Ω` 电阻、`SenseAir S8`、`ZE08-CH2O`、`SHT41`、`SGP41`），与 [config.h](../firmware/air_monitor/config.h) 完全一致。
+
+```mermaid
+flowchart LR
+  subgraph PWR["供电总览（仅接 ESP32 Type-C 5V/2A）"]
+    V5["5V 总线（ESP32 VIN / 扩展板 5V）"]
+    V3["3.3V 总线（ESP32 3V3）"]
+    GND["GND 公共地线"]
+  end
+
+  subgraph ESP["ESP32-DevKit-32E (30-Pin)"]
+    direction TB
+    E_SPI["VSPI: D23(MOSI) / D18(SCK) / D5(CS)<br/>RX2(16=DC) / TX2(17=RST)"]
+    E_I2C0["I2C0 触摸: D21(SDA) / D22(SCL)<br/>D33(RST) / D34(INT)"]
+    E_BL["PWM 背光: D27 (1 kHz)"]
+    E_UART1["UART1 CO2: D25(RX) / D26(TX)"]
+    E_UART2["UART2 甲醛: D4(RX) / D2(TX)"]
+    E_I2C1["I2C1 Wire1: D32(SDA) / D13(SCL)"]
+  end
+
+  subgraph DISP["2.4寸屏 + FPC-20P 绿板（左对齐 Pin 1~16）"]
+    F_SPI["Pin 3(MOSI) / 4(SCK) / 5(CS)<br/>10(RS) / 6(RST)"]
+    F_CTP["Pin 13(SDA) / 14(SCL)<br/>11(RST) / 12(INT)"]
+    F_PWR["Pin 2+15(3V3短接) / Pin 1+16(GND短接)"]
+    F_BL["Pin 7(BL_A) / Pin 8(BL_K)"]
+  end
+
+  subgraph MOS["D4184 MOS 管模块 + 限流电阻"]
+    D_IN["PWM/TRIG + GND<br/>DC+(5V) + DC-(GND)"]
+    D_RES["OUT+ ── 33Ω 金属膜电阻 ──► BL_A<br/>OUT- ──────────────────► BL_K"]
+  end
+
+  subgraph S8["SenseAir S8 (CO2)"]
+    S8_P["5V / GND<br/>TX -> D25 | RX <- D26"]
+  end
+
+  subgraph ZE08["ZE08-CH2O (甲醛)"]
+    ZE_P["5V / GND<br/>TXD -> D4 | RXD <- D2"]
+  end
+
+  subgraph SENS_I2C["Wire1 并联环境传感器 (3.3V)"]
+    SHT["SHT41 (0x44)<br/>VCC/GND/SDA/SCL"]
+    SGP["SGP41 (0x59)<br/>VCC/GND/SDA/SCL"]
+  end
+
+  E_SPI --> F_SPI
+  E_I2C0 --> F_CTP
+  E_BL --> D_IN
+  D_IN --> D_RES --> F_BL
+  E_UART1 <--> S8_P
+  E_UART2 <--> ZE_P
+  E_I2C1 <--> SHT
+  E_I2C1 <--> SGP
+
+  V5 -.-> D_IN
+  V5 -.-> S8_P
+  V5 -.-> ZE_P
+  V3 -.-> F_PWR
+  V3 -.-> SHT
+  V3 -.-> SGP
+  GND -.-> F_PWR
+```
+
+---
+
+## 2. 硬件清单
 
 | 模块 | 型号 / 规格 | 通信接口 | 供电要求 |
 | :--- | :--- | :--- | :--- |
@@ -16,7 +83,7 @@
 
 ---
 
-## 2. FPC-20P 转接板排线对齐（关键！）
+## 3. FPC-20P 转接板排线对齐（关键！）
 
 - 屏幕为 **16-Pin** 排线，转接板为 **20-Pin** 座子。
 - **屏幕正面朝上、排线朝下**时，排线从左到右对应规格书 `Pin 1 ~ Pin 16`。
@@ -28,9 +95,9 @@
 
 ---
 
-## 3. 完整引脚映射表（与 `firmware/air_monitor/config.h` 一致）
+## 4. 完整引脚映射表（与 `firmware/air_monitor/config.h` 一致）
 
-### 3.1 串口传感器（保持原有接线不变）
+### 4.1 串口传感器（保持原有接线不变）
 
 | 传感器 | 传感器引脚 | ESP32 丝印 (GPIO) | 备注 |
 | :--- | :--- | :--- | :--- |
@@ -39,7 +106,7 @@
 | **SenseAir S8** | `TX` | `D25` (`GPIO25`) | `S8Serial` RX |
 | **SenseAir S8** | `RX` | `D26` (`GPIO26`) | `S8Serial` TX |
 
-### 3.2 I2C 传感器总线（`Wire1` 独立硬件 I2C1，并联 SHT41 + SGP41）
+### 4.2 I2C 传感器总线（`Wire1` 独立硬件 I2C1，并联 SHT41 + SGP41）
 
 > **为什么不用 `D21/D22`？**  
 > `LovyanGFX` 独占硬件 `I2C0`（`GPIO21/22`）驱动触摸芯片 FT6336U。将 SHT41 与 SGP41 放到独立硬件 `I2C1`（`Wire1`）上可彻底避免与 `LovyanGFX` 底层 I2C 驱动冲突。
@@ -51,13 +118,13 @@
 | **SHT41 + SGP41** | `SDA` | `D32` (`GPIO32`) | `Wire1` SDA（开发板左侧，无启动电平冲突） |
 | **SHT41 + SGP41** | `SCL` | `D13` (`GPIO13`) | `Wire1` SCL（开发板左侧，模块通常自带 4.7k~10kΩ 上拉） |
 
-### 3.3 2.4 寸显示屏 & 电容触摸（绿色转接板 `Pin 1 ~ 16`）
+### 4.3 2.4 寸显示屏 & 电容触摸（绿色转接板 `Pin 1 ~ 16`）
 
 | 绿板引脚 | 屏幕信号 | ESP32 丝印 (GPIO) | 说明 |
 | :---: | :--- | :--- | :--- |
 | `2 + 15` | `VCC` + `CTP_VCC` | `3V3` | **严禁接 5V** |
 | `1 + 16` | `GND` + `CTP_GND` | `GND` | 共地 |
-| `7` | `BL_A`（背光正极） | 经 `33Ω` 限流电阻接 D4184 **`OUT+`** | ⚠️ **不可省略限流电阻**（详见 3.4 节） |
+| `7` | `BL_A`（背光正极） | 经 `33Ω` 限流电阻接 D4184 **`OUT+`** | ⚠️ **不可省略限流电阻**（详见 4.4 节） |
 | `8` | `BL_K`（背光负极） | 接 D4184 **`OUT-`** | 由 `GPIO27` 输出 1 kHz PWM 调光 |
 | `3` | `SDA` (MOSI) | `D23` (`GPIO23`) | VSPI MOSI |
 | `4` | `SCK` | `D18` (`GPIO18`) | VSPI SCLK |
@@ -70,7 +137,7 @@
 | `11` | `CTP_RST` | `D33` (`GPIO33`) | 触摸芯片复位 |
 | `12` | `CTP_INT` | `D34` (`GPIO34`) | 触摸中断（仅输入脚） |
 
-### 3.4 D4184 场效应管背光 PWM 调光接线图与电阻选型
+### 4.4 D4184 场效应管背光 PWM 调光接线图与电阻选型
 
 ```text
   ESP32-DevKit-32E                     D4184 MOS 管模块                      FPC-20P 绿板
@@ -101,7 +168,7 @@
 
 ---
 
-## 4. 供电、扩展板与外壳安装安全提醒
+## 5. 供电、扩展板与外壳安装安全提醒
 
 1. **禁止用 ESP32 GPIO 直接驱动背光**：背光电流 60~80mA，远超单个 GPIO 安全上限（≤20mA）。
 2. **保护 SGP41 与 SHT41 感测面**：
