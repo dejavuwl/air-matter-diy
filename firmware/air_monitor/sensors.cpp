@@ -3,17 +3,9 @@
 #include <HardwareSerial.h>
 #include <Wire.h>
 #include <SensirionI2CSgp41.h>
+#include <SensirionI2cSht4x.h>
 #include <VOCGasIndexAlgorithm.h>
 #include <NOxGasIndexAlgorithm.h>
-
-// 兼容 Sensirion I2C SHT4x 新版 (v1.x: SensirionI2cSht4x.h) 与旧版 (v0.x: SensirionI2CSht4x.h)
-#if __has_include(<SensirionI2cSht4x.h>)
-  #include <SensirionI2cSht4x.h>
-  #define SHT4X_USE_V1_API 1
-#else
-  #include <SensirionI2CSht4x.h>
-  #define SHT4X_USE_V1_API 0
-#endif
 
 #include "config.h"
 
@@ -21,12 +13,7 @@ namespace {
 HardwareSerial HCHOSerial(2);
 HardwareSerial S8Serial(1);
 
-#if SHT4X_USE_V1_API
-SensirionI2cSht4x sht4x;
-#else
-SensirionI2CSht4x sht4x;
-#endif
-
+SensirionI2cSht4x    sht4x;
 SensirionI2CSgp41    sgp41;
 VOCGasIndexAlgorithm vocAlgorithm;
 NOxGasIndexAlgorithm noxAlgorithm;
@@ -79,11 +66,7 @@ void sensorsInit(SensorData& data) {
   // 3. 检测并初始化 SHT41 (0x44)
   data.sht_present = probeI2cDevice(Wire1, SHT41_I2C_ADDR);
   if (data.sht_present) {
-#if SHT4X_USE_V1_API
     sht4x.begin(Wire1, SHT41_I2C_ADDR);
-#else
-    sht4x.begin(Wire1);
-#endif
     sht4x.softReset();
     delay(10);
     Serial.println("[Sensors] SHT41 detected on Wire1 (0x44)");

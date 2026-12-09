@@ -33,7 +33,7 @@ air-matter-diy/
    - 库管理依次搜索并安装以下 4 个库（提示安装依赖如 `Sensirion Core` 时点全部安装）：
      1. **`LovyanGFX`**（作者 `lovyan03`）
      2. **`Sensirion I2C SGP41`**（作者 `Sensirion`）
-     3. **`Sensirion I2C SHT4x`**（作者 `Sensirion`，代码同时兼容 v0.x 与 v1.x）
+     3. **`Sensirion I2C SHT4x`**（作者 `Sensirion`，v1.x）
      4. **`Sensirion Gas Index Algorithm`**（作者 `Sensirion`）
 2. **填写本地隐私配置**
    ```bash
