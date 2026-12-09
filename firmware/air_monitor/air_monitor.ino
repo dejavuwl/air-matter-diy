@@ -3,7 +3,7 @@
 #include "config.h"
 #include "display_driver.h"
 #include "sensors.h"
-#include "network.h"
+#include "ha_client.h"
 #include "ui.h"
 
 namespace {

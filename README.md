@@ -22,7 +22,7 @@ air-matter-diy/
         ├── secrets.h.example          # Wi-Fi 与 Home Assistant Webhook 配置模板
         ├── display_driver.h           # LovyanGFX (ST7789V + FT6336U) 驱动配置
         ├── sensors.h / sensors.cpp    # ZE08-CH2O、SenseAir S8、SHT41、SGP41 驱动与指数算法
-        ├── network.h / network.cpp    # Wi-Fi 连接与 Home Assistant JSON 上报
+        ├── ha_client.h / ha_client.cpp # Wi-Fi 连接与 Home Assistant JSON 上报
         └── ui.h / ui.cpp              # 240×320 六指标单页局部无闪烁刷新与触控按钮
 ```
 

@@ -1,11 +1,11 @@
-#include "network.h"
+#include "ha_client.h"
 
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include "config.h"
 
 namespace {
-void appendFloatOrNull(String& json, const char* key, bool valid, float value, uint8_t decimals) {
+void appendFloatOrNull(String& json, const char* key, bool valid, float value, unsigned int decimals) {
   json += ",\"";
   json += key;
   json += "\":";
@@ -64,7 +64,7 @@ int networkUpload(const SensorData& data) {
   // 保留原有 co2_ppm / hcho_ppm 字段兼容旧 HA 配置，新增字段未就绪时上报 null
   String payload = "{";
   payload += "\"co2_ppm\":" + String(data.co2_ppm) + ",";
-  payload += "\"hcho_ppm\":" + String(data.hcho_ppm, 3);
+  payload += "\"hcho_ppm\":" + String(data.hcho_ppm, 3u);
   appendFloatOrNull(payload, "hcho_mgm3", data.hcho_valid, hchoPpmToMgM3(data.hcho_ppm, data), 3);
   appendFloatOrNull(payload, "temperature_c", data.sht_valid, data.temperature_c, 2);
   appendFloatOrNull(payload, "humidity_rh", data.sht_valid, data.humidity_rh, 2);

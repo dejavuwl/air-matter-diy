@@ -81,7 +81,7 @@ void sensorsInit(SensorData& data) {
     data.sgp41_cond_remain = SGP41_CONDITIONING_SEC;
 
     uint16_t serialNumber[3] = {0, 0, 0};
-    uint16_t err = sgp41.getSerialNumber(serialNumber, 3);
+    uint16_t err = sgp41.getSerialNumber(serialNumber);
     if (err == 0) {
       Serial.printf("[Sensors] SGP41 detected on Wire1 (0x59), SN=0x%04X%04X%04X\n",
                     serialNumber[0], serialNumber[1], serialNumber[2]);
