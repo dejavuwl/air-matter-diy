@@ -1,5 +1,7 @@
 #include "ui.h"
 
+#include <string.h>
+
 #include "config.h"
 
 namespace {
@@ -21,7 +23,67 @@ constexpr uint16_t BTN_UNIT_X_MAX     = 116;
 constexpr uint16_t BTN_SYNC_X_MIN     = 124;
 constexpr uint16_t BTN_SYNC_X_MAX     = 230;
 
+struct CellCache {
+  bool     drawn    = false;
+  char     text[20] = {0};
+  uint16_t fgColor  = 0;
+  uint8_t  fontId   = 0;
+};
+
+struct UiCache {
+  CellCache bl;
+  CellCache net;
+  CellCache temp;
+  CellCache rh;
+  CellCache co2;
+  CellCache hchoUnit;
+  CellCache hchoVal;
+  CellCache voc;
+  CellCache nox;
+};
+
+constexpr uint8_t FONT_ID_SMALL  = 1;  // Font2
+constexpr uint8_t FONT_ID_MED9   = 2;  // FreeSansBold9pt7b
+constexpr uint8_t FONT_ID_MED12  = 3;  // FreeSansBold12pt7b
+constexpr uint8_t FONT_ID_LARGE  = 4;  // FreeSansBold18pt7b
+
 unsigned long lastTouchMs = 0;
+UiCache       uiCache;
+
+template <typename FontT, typename DatumT>
+void drawCellIfChanged(LGFX& tft, CellCache& cache,
+                       int x, int y, int w, int h, uint16_t bg,
+                       FontT font, uint8_t fontId, DatumT datum,
+                       int textX, int textY, uint16_t fg, const char* text) {
+  if (cache.drawn && cache.fgColor == fg && cache.fontId == fontId &&
+      strncmp(cache.text, text, sizeof(cache.text)) == 0) {
+    return;
+  }
+
+  lgfx::LGFX_Sprite spr(&tft);
+  spr.setColorDepth(16);
+  if (spr.createSprite(w, h)) {
+    spr.fillSprite(bg);
+    spr.setFont(font);
+    spr.setTextDatum(datum);
+    spr.setTextColor(fg, bg);
+    spr.drawString(text, textX - x, textY - y);
+    spr.pushSprite(x, y);
+    spr.deleteSprite();
+  } else {
+    tft.fillRect(x, y, w, h, bg);
+    tft.setFont(font);
+    tft.setTextDatum(datum);
+    tft.setTextColor(fg, bg);
+    tft.drawString(text, textX, textY);
+  }
+
+  cache.drawn   = true;
+  cache.fgColor = fg;
+  cache.fontId  = fontId;
+  strncpy(cache.text, text, sizeof(cache.text) - 1);
+  cache.text[sizeof(cache.text) - 1] = '\0';
+}
 
 void drawStaticUI(LGFX& tft) {
   tft.fillScreen(COLOR_BG);
@@ -79,43 +141,48 @@ void drawStaticUI(LGFX& tft) {
   tft.drawString("Refresh", 177, 296);
 }
 
-void drawGasIndexCell(LGFX& tft, int cardX, bool sensorPresent, uint16_t condRemain,
+void drawGasIndexCell(LGFX& tft, CellCache& cache, int cardX,
+                      bool sensorPresent, uint16_t condRemain,
                       bool indexValid, int32_t indexVal, int warnThresh, int dangerThresh) {
-  tft.fillRect(cardX + 6, 234, 94, 30, COLOR_CARD);
-  tft.setTextDatum(middle_center);
+  int boxX    = cardX + 6;
+  int boxY    = 234;
+  int boxW    = 94;
+  int boxH    = 30;
   int centerX = cardX + 53;
   int centerY = 250;
 
   if (!sensorPresent) {
-    tft.setFont(&fonts::FreeSansBold12pt7b);
-    tft.setTextColor(COLOR_MUTED, COLOR_CARD);
-    tft.drawString("--", centerX, centerY);
+    drawCellIfChanged(tft, cache, boxX, boxY, boxW, boxH, COLOR_CARD,
+                      &fonts::FreeSansBold12pt7b, FONT_ID_MED12, middle_center,
+                      centerX, centerY, COLOR_MUTED, "--");
     return;
   }
 
   if (condRemain > 0) {
     char buf[12];
     snprintf(buf, sizeof(buf), "Warm %us", static_cast<unsigned>(condRemain));
-    tft.setFont(&fonts::Font2);
-    tft.setTextColor(TFT_YELLOW, COLOR_CARD);
-    tft.drawString(buf, centerX, centerY);
+    drawCellIfChanged(tft, cache, boxX, boxY, boxW, boxH, COLOR_CARD,
+                      &fonts::Font2, FONT_ID_SMALL, middle_center,
+                      centerX, centerY, static_cast<uint16_t>(TFT_YELLOW), buf);
     return;
   }
 
   if (!indexValid) {
-    tft.setFont(&fonts::Font2);
-    tft.setTextColor(COLOR_CYAN, COLOR_CARD);
-    tft.drawString("Init...", centerX, centerY);
+    drawCellIfChanged(tft, cache, boxX, boxY, boxW, boxH, COLOR_CARD,
+                      &fonts::Font2, FONT_ID_SMALL, middle_center,
+                      centerX, centerY, COLOR_CYAN, "Init...");
     return;
   }
 
-  uint32_t color = TFT_GREEN;
-  if (indexVal > dangerThresh)    color = TFT_RED;
-  else if (indexVal > warnThresh) color = TFT_YELLOW;
+  uint16_t color = static_cast<uint16_t>(TFT_GREEN);
+  if (indexVal > dangerThresh)    color = static_cast<uint16_t>(TFT_RED);
+  else if (indexVal > warnThresh) color = static_cast<uint16_t>(TFT_YELLOW);
 
-  tft.setFont(&fonts::FreeSansBold12pt7b);
-  tft.setTextColor(color, COLOR_CARD);
-  tft.drawString(String(indexVal), centerX, centerY);
+  char buf[12];
+  snprintf(buf, sizeof(buf), "%ld", static_cast<long>(indexVal));
+  drawCellIfChanged(tft, cache, boxX, boxY, boxW, boxH, COLOR_CARD,
+                    &fonts::FreeSansBold12pt7b, FONT_ID_MED12, middle_center,
+                    centerX, centerY, color, buf);
 }
 }  // namespace
 
@@ -130,6 +197,7 @@ void uiInit(LGFX& tft, uint8_t initialBrightness) {
   tft.init();
   tft.setRotation(DISPLAY_ROTATION);
   tft.setBrightness(initialBrightness);
+  uiCache = UiCache{};
   drawStaticUI(tft);
 }
 
@@ -139,85 +207,84 @@ void uiUpdate(LGFX& tft, const SensorData& data, bool showMgM3,
   uint8_t blPct = static_cast<uint8_t>((static_cast<uint16_t>(brightness) * 100 + 127) / 255);
   char blBuf[12];
   snprintf(blBuf, sizeof(blBuf), "BL %u%%", static_cast<unsigned>(blPct));
-  tft.fillRect(80, 3, 78, 24, COLOR_HEADER);
-  tft.setFont(&fonts::Font2);
-  tft.setTextDatum(middle_center);
-  tft.setTextColor(COLOR_CYAN, COLOR_HEADER);
-  tft.drawString(blBuf, 119, 15);
+  drawCellIfChanged(tft, uiCache.bl, 80, 3, 78, 24, COLOR_HEADER,
+                    &fonts::Font2, FONT_ID_SMALL, middle_center,
+                    119, 15, COLOR_CYAN, blBuf);
 
-  tft.fillRect(160, 3, 74, 24, COLOR_HEADER);
-  tft.setTextDatum(middle_right);
+  const char* netText  = "NO WiFi";
+  uint16_t    netColor = static_cast<uint16_t>(TFT_RED);
   if (wifiConnected) {
-    tft.setTextColor(lastHttpCode == 200 ? TFT_GREEN : TFT_YELLOW, COLOR_HEADER);
-    tft.drawString(lastHttpCode == 200 ? "HA OK" : "WiFi OK", 230, 15);
-  } else {
-    tft.setTextColor(TFT_RED, COLOR_HEADER);
-    tft.drawString("NO WiFi", 230, 15);
+    netText  = (lastHttpCode == 200) ? "HA OK" : "WiFi OK";
+    netColor = static_cast<uint16_t>(lastHttpCode == 200 ? TFT_GREEN : TFT_YELLOW);
   }
+  drawCellIfChanged(tft, uiCache.net, 160, 3, 74, 24, COLOR_HEADER,
+                    &fonts::Font2, FONT_ID_SMALL, middle_right,
+                    230, 15, netColor, netText);
 
   // 2. SHT41 温度 & 湿度
-  tft.fillRect(34, 40, 76, 28, COLOR_CARD);
-  tft.fillRect(156, 40, 68, 28, COLOR_CARD);
-  tft.setFont(&fonts::FreeSansBold9pt7b);
-  tft.setTextDatum(middle_right);
   if (data.sht_valid) {
     char tBuf[12];
     char hBuf[12];
     snprintf(tBuf, sizeof(tBuf), "%.1fC", data.temperature_c);
     snprintf(hBuf, sizeof(hBuf), "%.1f%%", data.humidity_rh);
-    tft.setTextColor(TFT_WHITE, COLOR_CARD);
-    tft.drawString(tBuf, 108, 54);
-    tft.setTextColor(COLOR_CYAN, COLOR_CARD);
-    tft.drawString(hBuf, 222, 54);
+    drawCellIfChanged(tft, uiCache.temp, 34, 40, 76, 28, COLOR_CARD,
+                      &fonts::FreeSansBold9pt7b, FONT_ID_MED9, middle_right,
+                      108, 54, static_cast<uint16_t>(TFT_WHITE), tBuf);
+    drawCellIfChanged(tft, uiCache.rh, 156, 40, 68, 28, COLOR_CARD,
+                      &fonts::FreeSansBold9pt7b, FONT_ID_MED9, middle_right,
+                      222, 54, COLOR_CYAN, hBuf);
   } else {
-    tft.setTextColor(COLOR_MUTED, COLOR_CARD);
-    tft.drawString("--", 108, 54);
-    tft.drawString("--", 222, 54);
+    drawCellIfChanged(tft, uiCache.temp, 34, 40, 76, 28, COLOR_CARD,
+                      &fonts::FreeSansBold9pt7b, FONT_ID_MED9, middle_right,
+                      108, 54, COLOR_MUTED, "--");
+    drawCellIfChanged(tft, uiCache.rh, 156, 40, 68, 28, COLOR_CARD,
+                      &fonts::FreeSansBold9pt7b, FONT_ID_MED9, middle_right,
+                      222, 54, COLOR_MUTED, "--");
   }
 
   // 3. CO2 数值
-  uint32_t co2Color = TFT_GREEN;
+  uint16_t co2Color = static_cast<uint16_t>(TFT_GREEN);
   if (!data.co2_valid)                    co2Color = COLOR_MUTED;
-  else if (data.co2_ppm > CO2_DANGER_PPM) co2Color = TFT_RED;
-  else if (data.co2_ppm > CO2_WARN_PPM)   co2Color = TFT_YELLOW;
+  else if (data.co2_ppm > CO2_DANGER_PPM) co2Color = static_cast<uint16_t>(TFT_RED);
+  else if (data.co2_ppm > CO2_WARN_PPM)   co2Color = static_cast<uint16_t>(TFT_YELLOW);
 
-  tft.fillRect(86, 86, 136, 44, COLOR_CARD);
-  tft.setFont(&fonts::FreeSansBold18pt7b);
-  tft.setTextColor(co2Color, COLOR_CARD);
-  tft.setTextDatum(middle_right);
-  tft.drawString(data.co2_valid ? String(data.co2_ppm) : "--", 218, 108);
+  char co2Buf[12];
+  if (data.co2_valid) {
+    snprintf(co2Buf, sizeof(co2Buf), "%d", data.co2_ppm);
+  } else {
+    snprintf(co2Buf, sizeof(co2Buf), "--");
+  }
+  drawCellIfChanged(tft, uiCache.co2, 86, 86, 136, 44, COLOR_CARD,
+                    &fonts::FreeSansBold18pt7b, FONT_ID_LARGE, middle_right,
+                    218, 108, co2Color, co2Buf);
 
   // 4. 甲醛单位与数值
-  tft.fillRect(18, 174, 68, 22, COLOR_CARD);
-  tft.setFont(&fonts::Font2);
-  tft.setTextColor(COLOR_MUTED, COLOR_CARD);
-  tft.setTextDatum(top_left);
-  tft.drawString(showMgM3 ? "mg/m3" : "ppm", 20, 176);
+  drawCellIfChanged(tft, uiCache.hchoUnit, 18, 174, 68, 22, COLOR_CARD,
+                    &fonts::Font2, FONT_ID_SMALL, top_left,
+                    20, 176, COLOR_MUTED, showMgM3 ? "mg/m3" : "ppm");
 
   float hchoMgM3   = hchoPpmToMgM3(data.hcho_ppm, data);
   float displayVal = showMgM3 ? hchoMgM3 : data.hcho_ppm;
 
-  uint32_t hchoColor = TFT_GREEN;
+  uint16_t hchoColor = static_cast<uint16_t>(TFT_GREEN);
   if (!data.hcho_valid)                  hchoColor = COLOR_MUTED;
-  else if (hchoMgM3 > HCHO_DANGER_MGM3)  hchoColor = TFT_RED;
-  else if (hchoMgM3 > HCHO_WARN_MGM3)    hchoColor = TFT_YELLOW;
+  else if (hchoMgM3 > HCHO_DANGER_MGM3)  hchoColor = static_cast<uint16_t>(TFT_RED);
+  else if (hchoMgM3 > HCHO_WARN_MGM3)    hchoColor = static_cast<uint16_t>(TFT_YELLOW);
 
-  tft.fillRect(86, 152, 136, 44, COLOR_CARD);
-  tft.setFont(&fonts::FreeSansBold18pt7b);
-  tft.setTextColor(hchoColor, COLOR_CARD);
-  tft.setTextDatum(middle_right);
+  char hchoBuf[16];
   if (data.hcho_valid) {
-    char buf[16];
-    snprintf(buf, sizeof(buf), "%.3f", displayVal);
-    tft.drawString(buf, 218, 174);
+    snprintf(hchoBuf, sizeof(hchoBuf), "%.3f", displayVal);
   } else {
-    tft.drawString("--", 218, 174);
+    snprintf(hchoBuf, sizeof(hchoBuf), "--");
   }
+  drawCellIfChanged(tft, uiCache.hchoVal, 86, 152, 136, 44, COLOR_CARD,
+                    &fonts::FreeSansBold18pt7b, FONT_ID_LARGE, middle_right,
+                    218, 174, hchoColor, hchoBuf);
 
   // 5. SGP41 VOC & NOx 指数
-  drawGasIndexCell(tft, 10, data.sgp41_present, 0,
+  drawGasIndexCell(tft, uiCache.voc, 10, data.sgp41_present, 0,
                    data.voc_index_valid, data.voc_index, VOC_WARN_INDEX, VOC_DANGER_INDEX);
-  drawGasIndexCell(tft, 124, data.sgp41_present, data.sgp41_cond_remain,
+  drawGasIndexCell(tft, uiCache.nox, 124, data.sgp41_present, data.sgp41_cond_remain,
                    data.nox_index_valid, data.nox_index, NOX_WARN_INDEX, NOX_DANGER_INDEX);
 }
 
